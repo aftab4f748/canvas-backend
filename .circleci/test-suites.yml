@@ -1,0 +1,6 @@
+---
+name: e2e tests
+discover: npx jest --config ./test/jest-e2e.json --listTests
+run: JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_OUTPUT_FILE="<< outputs.junit >>" npx jest --config ./test/jest-e2e.json --runInBand --reporters=default --reporters=jest-junit --runTestsByPath << test.atoms >>
+outputs:
+  junit: test-reports/junit.xml
