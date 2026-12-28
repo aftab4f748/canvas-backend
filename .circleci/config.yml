@@ -2,12 +2,22 @@ version: 2.1
 
 functions:
   setup-node: github.com/circleci-functions/setup-node@v0.7.0
+  setup-postgres: github.com/circleci-functions/setup-postgres@v0.4.0
 
 jobs:
-  build-and-lint:
+  build-test-lint:
     docker:
       - image: cimg/base:current
     resource_class: medium.gen2
+    # Throwaway values for the job's own database. None of these are secrets.
+    environment:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: artivault_test
+      JWT_SECRET: ci-only-jwt-secret
+      STRIPE_SECRET_KEY: sk_test_dummy
     steps:
       - checkout
       - setup-node:
@@ -21,13 +31,33 @@ jobs:
       - run:
           name: Build
           command: npm run build
+      # The app always connects to Postgres over SSL, so the server needs a
+      # certificate.
+      - run:
+          name: Create a self-signed Postgres certificate
+          command: |
+            mkdir -p /tmp/pg-ssl
+            openssl req -new -x509 -days 2 -nodes -subj "/CN=localhost" \
+              -out /tmp/pg-ssl/server.crt -keyout /tmp/pg-ssl/server.key
+            chmod 600 /tmp/pg-ssl/server.key
+      - setup-postgres:
+          with:
+            version: "17"
+            database: artivault_test
+            settings: ssl=on,ssl_cert_file=/tmp/pg-ssl/server.crt,ssl_key_file=/tmp/pg-ssl/server.key
+      - run:
+          name: Run migrations
+          command: npm run migration:up
+      - run:
+          name: Test
+          command: circleci testsuite run "e2e tests"
+      - store_test_results:
+          path: test-reports
       - run:
           name: Lint
           command: npm run lint
-      # No test step yet: there are no unit specs, and the only e2e spec
-      # (test/app.e2e-spec.ts) is an outdated Nest starter test that can't pass.
 
 workflows:
   main:
     jobs:
-      - build-and-lint
+      - build-test-lint
